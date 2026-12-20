@@ -15,11 +15,12 @@ const FUNCTIONS_BASE = `${Deno.env.get('SUPABASE_URL')}/functions/v1`;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 
 const DISPATCHER_PROVIDER = Deno.env.get('DISPATCHER_MODEL_PROVIDER') || 'meta';
-// Meta removed the Contributor model IDs (muse-spark-*-contributor) on 2026-12-16;
-// the Standard equivalent of the old default is muse-spark-1.2. Strip a stale
-// '-contributor' suffix from env overrides so old secrets keep working.
-const META_MODEL = 'muse-spark-1.2';
-const DISPATCHER_MODEL = (Deno.env.get('DISPATCHER_MODEL_NAME') || (DISPATCHER_PROVIDER === 'meta' ? META_MODEL : 'deepseek-v4-flash')).replace(/-contributor$/, '');
+// Meta removed the Contributor model IDs (muse-spark-*-contributor) on 2026-12-16.
+// Default to muse-ember-1.1 ($0.07/$0.35 per 1M input/output tokens) instead of
+// Standard Spark ($1.25/$4.25). Map a stale Contributor ID in env overrides to
+// Ember too, so old secrets don't silently restore the expensive Spark tier.
+const META_MODEL = 'muse-ember-1.1';
+const DISPATCHER_MODEL = (Deno.env.get('DISPATCHER_MODEL_NAME') || (DISPATCHER_PROVIDER === 'meta' ? META_MODEL : 'deepseek-v4-flash')).replace(/^muse-spark-[\d.]+-contributor$/, META_MODEL);
 
 const DEEPSEEK_KEY = Deno.env.get('DEEPSEEK_API_KEY') || '';
 const OPENAI_KEY = Deno.env.get('OPENAI_API_KEY') || '';

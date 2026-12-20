@@ -66,11 +66,12 @@ interface ModernReplyResult {
 }
 
 const DAILY_PROVIDER = Deno.env.get('DAILY_MODEL_PROVIDER') || 'meta';
-// Meta removed the Contributor model IDs (muse-spark-*-contributor) on 2026-12-16;
-// the Standard equivalent of the old default is muse-spark-1.2. Strip a stale
-// '-contributor' suffix from env overrides so old secrets keep working.
-const META_MODEL = 'muse-spark-1.2';
-const DAILY_MODEL = (Deno.env.get('DAILY_MODEL_NAME') || (DAILY_PROVIDER === 'meta' ? META_MODEL : '')).replace(/-contributor$/, '');
+// Meta removed the Contributor model IDs (muse-spark-*-contributor) on 2026-12-16.
+// Default to muse-ember-1.1 ($0.07/$0.35 per 1M input/output tokens) instead of
+// Standard Spark ($1.25/$4.25). Map a stale Contributor ID in env overrides to
+// Ember too, so old secrets don't silently restore the expensive Spark tier.
+const META_MODEL = 'muse-ember-1.1';
+const DAILY_MODEL = (Deno.env.get('DAILY_MODEL_NAME') || (DAILY_PROVIDER === 'meta' ? META_MODEL : '')).replace(/^muse-spark-[\d.]+-contributor$/, META_MODEL);
 
 const MODERN_BLOCKLIST = new Set([
   '孙中山', '蒋介石', '汪精卫', '毛泽东', '周恩来', '刘少奇', '朱德', '邓小平', '陈独秀', '李大钊',
