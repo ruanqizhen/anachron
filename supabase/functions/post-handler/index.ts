@@ -10,7 +10,12 @@ const supabase = createClient(
 );
 
 const MODERATION_PROVIDER = Deno.env.get('MODERATION_MODEL_PROVIDER') || 'meta';
-const MODERATION_MODEL = Deno.env.get('MODERATION_MODEL_NAME') || 'muse-spark-1.2-contributor';
+// Meta removed the Contributor model IDs (muse-spark-*-contributor) on 2026-12-16.
+// Default to muse-ember-1.1 ($0.07/$0.35 per 1M input/output tokens) instead of
+// Standard Spark ($1.25/$4.25). Map a stale Contributor ID in env overrides to
+// Ember too, so old secrets don't silently restore the expensive Spark tier.
+const META_MODEL = 'muse-ember-1.1';
+const MODERATION_MODEL = (Deno.env.get('MODERATION_MODEL_NAME') || (MODERATION_PROVIDER === 'meta' ? META_MODEL : 'deepseek-v4-flash')).replace(/^muse-spark-[\d.]+-contributor$/, META_MODEL);
 const FUNCTIONS_BASE = `${Deno.env.get('SUPABASE_URL')}/functions/v1`;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 
@@ -156,14 +161,14 @@ async function moderateContent(text: string): Promise<{ safe: boolean; score?: n
   // 避免单个供应商欠费/故障导致所有新帖卡在 pending_review。
   const primary = MODERATION_PROVIDER;
   const primaryModel = primary === 'meta'
-    ? (MODERATION_MODEL || 'muse-spark-1.2-contributor')
+    ? (MODERATION_MODEL || META_MODEL)
     : (MODERATION_MODEL || 'deepseek-v4-flash');
   const chain: Array<{ provider: string; model: string }> = [
     { provider: primary, model: primaryModel },
-    { provider: primary === 'meta' ? 'deepseek' : 'meta', model: primary === 'meta' ? 'deepseek-v4-flash' : 'muse-spark-1.2-contributor' },
+    { provider: primary === 'meta' ? 'deepseek' : 'meta', model: primary === 'meta' ? 'deepseek-v4-flash' : META_MODEL },
   ];
   if (Deno.env.get('OPENAI_API_KEY')) {
-    chain.push({ provider: 'openai', model: MODERATION_MODEL || 'gpt-4o-mini' });
+    chain.push({ provider: 'openai', model: MODERATION_MODEL.startsWith('gpt-') ? MODERATION_MODEL : 'gpt-4o-mini' });
   }
 
   let lastErr = '';

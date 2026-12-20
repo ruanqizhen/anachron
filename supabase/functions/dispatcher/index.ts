@@ -15,7 +15,12 @@ const FUNCTIONS_BASE = `${Deno.env.get('SUPABASE_URL')}/functions/v1`;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 
 const DISPATCHER_PROVIDER = Deno.env.get('DISPATCHER_MODEL_PROVIDER') || 'meta';
-const DISPATCHER_MODEL = Deno.env.get('DISPATCHER_MODEL_NAME') || (DISPATCHER_PROVIDER === 'meta' ? 'muse-spark-1.2-contributor' : 'deepseek-v4-flash');
+// Meta removed the Contributor model IDs (muse-spark-*-contributor) on 2026-12-16.
+// Default to muse-ember-1.1 ($0.07/$0.35 per 1M input/output tokens) instead of
+// Standard Spark ($1.25/$4.25). Map a stale Contributor ID in env overrides to
+// Ember too, so old secrets don't silently restore the expensive Spark tier.
+const META_MODEL = 'muse-ember-1.1';
+const DISPATCHER_MODEL = (Deno.env.get('DISPATCHER_MODEL_NAME') || (DISPATCHER_PROVIDER === 'meta' ? META_MODEL : 'deepseek-v4-flash')).replace(/^muse-spark-[\d.]+-contributor$/, META_MODEL);
 
 const DEEPSEEK_KEY = Deno.env.get('DEEPSEEK_API_KEY') || '';
 const OPENAI_KEY = Deno.env.get('OPENAI_API_KEY') || '';
@@ -48,7 +53,7 @@ async function callLLM(systemPrompt: string, userPrompt: string): Promise<string
   // 避免单个供应商欠费/故障导致调度队列堆积。
   const primary = DISPATCHER_PROVIDER;
   const primaryModel = primary === 'meta'
-    ? (DISPATCHER_MODEL || 'muse-spark-1.2-contributor')
+    ? (DISPATCHER_MODEL || META_MODEL)
     : (DISPATCHER_MODEL || 'deepseek-v4-flash');
   const chain: Array<{ provider: string; model: string; key: string; baseUrl: string; maxTokens: number }> = [
     primary === 'meta'
@@ -56,10 +61,10 @@ async function callLLM(systemPrompt: string, userPrompt: string): Promise<string
       : { provider: 'deepseek', model: primaryModel, key: DEEPSEEK_KEY, baseUrl: 'https://api.deepseek.com/v1/chat/completions', maxTokens: 4000 },
     primary === 'meta'
       ? { provider: 'deepseek', model: 'deepseek-v4-flash', key: DEEPSEEK_KEY, baseUrl: 'https://api.deepseek.com/v1/chat/completions', maxTokens: 4000 }
-      : { provider: 'meta', model: 'muse-spark-1.2-contributor', key: META_API_KEY, baseUrl: 'https://api.meta.ai/v1/chat/completions', maxTokens: 16384 },
+      : { provider: 'meta', model: META_MODEL, key: META_API_KEY, baseUrl: 'https://api.meta.ai/v1/chat/completions', maxTokens: 16384 },
   ];
   if (OPENAI_KEY) {
-    chain.push({ provider: 'openai', model: DISPATCHER_MODEL || 'gpt-4o-mini', key: OPENAI_KEY, baseUrl: 'https://api.openai.com/v1/chat/completions', maxTokens: 4000 });
+    chain.push({ provider: 'openai', model: DISPATCHER_MODEL.startsWith('gpt-') ? DISPATCHER_MODEL : 'gpt-4o-mini', key: OPENAI_KEY, baseUrl: 'https://api.openai.com/v1/chat/completions', maxTokens: 4000 });
   }
 
   let lastErr = '';

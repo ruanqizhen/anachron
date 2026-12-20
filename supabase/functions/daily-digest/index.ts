@@ -66,7 +66,12 @@ interface ModernReplyResult {
 }
 
 const DAILY_PROVIDER = Deno.env.get('DAILY_MODEL_PROVIDER') || 'meta';
-const DAILY_MODEL = Deno.env.get('DAILY_MODEL_NAME') || (DAILY_PROVIDER === 'meta' ? 'muse-spark-1.2-contributor' : '');
+// Meta removed the Contributor model IDs (muse-spark-*-contributor) on 2026-12-16.
+// Default to muse-ember-1.1 ($0.07/$0.35 per 1M input/output tokens) instead of
+// Standard Spark ($1.25/$4.25). Map a stale Contributor ID in env overrides to
+// Ember too, so old secrets don't silently restore the expensive Spark tier.
+const META_MODEL = 'muse-ember-1.1';
+const DAILY_MODEL = (Deno.env.get('DAILY_MODEL_NAME') || (DAILY_PROVIDER === 'meta' ? META_MODEL : '')).replace(/^muse-spark-[\d.]+-contributor$/, META_MODEL);
 
 const MODERN_BLOCKLIST = new Set([
   '孙中山', '蒋介石', '汪精卫', '毛泽东', '周恩来', '刘少奇', '朱德', '邓小平', '陈独秀', '李大钊',
@@ -86,23 +91,23 @@ const DEEPSEEK_KEY = Deno.env.get('DEEPSEEK_API_KEY') || '';
 const OPENAI_KEY = Deno.env.get('OPENAI_API_KEY') || '';
 const META_API_KEY = Deno.env.get('META_API_KEY') || '';
 
-async function callLLM(systemPrompt: string, userPrompt: string, model = 'muse-spark-1.2-contributor', temp = 0, jsonMode = false): Promise<string> {
+async function callLLM(systemPrompt: string, userPrompt: string, model = META_MODEL, temp = 0, jsonMode = false): Promise<string> {
   const adjSystem = jsonMode ? systemPrompt + '\n\n直接输出纯 JSON，不要输出思考过程或任何额外文字。' : systemPrompt;
 
   // 供应商故障切换链：主供应商 → 备选 → OpenAI（若配置了 key）。
   const primary = DAILY_PROVIDER;
   const chain: Array<{ provider: string; model: string; key: string; baseUrl: string; maxTokens: number }> = [];
   if (primary === 'meta') {
-    chain.push({ provider: 'meta', model: DAILY_MODEL || 'muse-spark-1.2-contributor', key: META_API_KEY, baseUrl: 'https://api.meta.ai/v1/chat/completions', maxTokens: 16384 });
-    chain.push({ provider: 'deepseek', model, key: DEEPSEEK_KEY, baseUrl: 'https://api.deepseek.com/v1/chat/completions', maxTokens: model.includes('flash') ? 2000 : 8000 });
+    chain.push({ provider: 'meta', model: DAILY_MODEL || META_MODEL, key: META_API_KEY, baseUrl: 'https://api.meta.ai/v1/chat/completions', maxTokens: 16384 });
+    chain.push({ provider: 'deepseek', model: model.startsWith('deepseek') ? model : 'deepseek-v4-pro', key: DEEPSEEK_KEY, baseUrl: 'https://api.deepseek.com/v1/chat/completions', maxTokens: model.includes('flash') ? 2000 : 8000 });
   } else if (primary === 'deepseek') {
-    chain.push({ provider: 'deepseek', model, key: DEEPSEEK_KEY, baseUrl: 'https://api.deepseek.com/v1/chat/completions', maxTokens: model.includes('flash') ? 2000 : 8000 });
-    chain.push({ provider: 'meta', model: 'muse-spark-1.2-contributor', key: META_API_KEY, baseUrl: 'https://api.meta.ai/v1/chat/completions', maxTokens: 16384 });
+    chain.push({ provider: 'deepseek', model: model.startsWith('deepseek') ? model : 'deepseek-v4-pro', key: DEEPSEEK_KEY, baseUrl: 'https://api.deepseek.com/v1/chat/completions', maxTokens: model.includes('flash') ? 2000 : 8000 });
+    chain.push({ provider: 'meta', model: META_MODEL, key: META_API_KEY, baseUrl: 'https://api.meta.ai/v1/chat/completions', maxTokens: 16384 });
   } else {
-    chain.push({ provider: 'openai', model, key: OPENAI_KEY, baseUrl: 'https://api.openai.com/v1/chat/completions', maxTokens: model.includes('flash') ? 2000 : 8000 });
+    chain.push({ provider: 'openai', model: model.startsWith('gpt-') ? model : 'gpt-4o-mini', key: OPENAI_KEY, baseUrl: 'https://api.openai.com/v1/chat/completions', maxTokens: model.includes('flash') ? 2000 : 8000 });
   }
   if (OPENAI_KEY && primary !== 'openai') {
-    chain.push({ provider: 'openai', model: model || 'gpt-4o-mini', key: OPENAI_KEY, baseUrl: 'https://api.openai.com/v1/chat/completions', maxTokens: model.includes('flash') ? 2000 : 8000 });
+    chain.push({ provider: 'openai', model: model.startsWith('gpt-') ? model : 'gpt-4o-mini', key: OPENAI_KEY, baseUrl: 'https://api.openai.com/v1/chat/completions', maxTokens: model.includes('flash') ? 2000 : 8000 });
   }
 
   let lastErr = '';
@@ -315,7 +320,7 @@ ${chainText}${replyLabel}：
 
 请按你的人设回帖。`;
 
-    const reply = (await callLLM(systemPrompt, userPrompt, 'muse-spark-1.2-contributor', 0.9)).trim();
+    const reply = (await callLLM(systemPrompt, userPrompt, META_MODEL, 0.9)).trim();
     if (!reply) throw new Error('Empty response');
 
     const { data: replyData, error: replyErr } = await supabase
@@ -519,7 +524,7 @@ ${chainText}★ 需要回应的内容 ★：
 
     let decision: { name: string; reason: string };
     try {
-      const resp = await callLLM(dispatchSystem, dispatchUser, 'muse-spark-1.2-contributor', 0, true);
+      const resp = await callLLM(dispatchSystem, dispatchUser, META_MODEL, 0, true);
       const m = resp.match(/\{[\s\S]*\}/);
       decision = m ? JSON.parse(m[0]) : { name: '', reason: 'parse error' };
     } catch (e) {
@@ -563,7 +568,7 @@ ${chainText}★ 需要回应的内容 ★：
       const charSystem = `请提供关于中国历史名人「${decision.name}」的详细资料，用于创建 AI 角色。
 返回 JSON 格式：
 {"era":"所属时代","tags":["标签1","标签2","标签3"],"birth_year":生年数字,"death_year":卒年数字}`;
-      const charResp = await callLLM(charSystem, '请提供资料', 'muse-spark-1.2-contributor', 0, true);
+      const charResp = await callLLM(charSystem, '请提供资料', META_MODEL, 0, true);
       let charInfo: CharacterInfo = {};
       try { const m = charResp.match(/\{[\s\S]*\}/); charInfo = m ? JSON.parse(m[0]) : {}; } catch { charInfo = {}; }
 
@@ -622,7 +627,7 @@ ${replyLabel}：
     console.log('[DAILY] generating reply as:', characterProfile.username);
     let reply: string;
     try {
-      reply = await callLLM(systemPrompt, userPrompt, 'muse-spark-1.2-contributor', 0.9);
+      reply = await callLLM(systemPrompt, userPrompt, META_MODEL, 0.9);
       reply = reply.trim();
       if (!reply) throw new Error('Empty response');
     } catch (llmErr) {
